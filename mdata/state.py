@@ -63,7 +63,6 @@ fetcher: DataFrameF | None = None
 last_updated: dict[tuple[str, str], datetime] = {}
 update_loop_task: asyncio.Task | None = None
 redis_client: Redis | None = None
-#signal_listener: SignalListener | None = None
 signal_listener_task: asyncio.Task | None = None
 # subscription_id -> {"symbol", "channel", "timeframe"}
 subscriptions: dict[str, dict] = {}
@@ -212,7 +211,7 @@ class InitialLoadError(RuntimeError):
 
 
 async def startup() -> None:
-    global fetcher, update_loop_task, redis_client, signal_listener, signal_listener_task
+    global fetcher, update_loop_task, redis_client, signal_listener_task
 
     fetcher = DataFrameF()
     dataframes = await fetcher.load_initial_data()
@@ -248,12 +247,16 @@ async def startup() -> None:
 
 
 async def shutdown() -> None:
-    if signal_listener is not None:
-        await signal_listener.stop()
+    global redis_client
+
     if signal_listener_task is not None:
         signal_listener_task.cancel()
     if update_loop_task is not None:
         update_loop_task.cancel()
+        try:
+            await update_loop_task
+        except asyncio.CancelledError:
+            pass
     if fetcher is not None:
         await fetcher.close()
     if redis_client is not None:
