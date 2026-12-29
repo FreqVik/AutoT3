@@ -1,3 +1,5 @@
+import math
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -18,6 +20,7 @@ from trading.schemas import (
 from trading.service import NoPriceError, TradeEngine, TradeNotOpenError, TradesOpenError
 from trading.state import engine_status, get_engine, start_engine
 from trading.state import engine_status, get_engine, list_portfolios, start_engine
+from portfolio.models import Portfolio
 
 router = APIRouter(prefix="/trades", tags=["trades"])
 
@@ -74,34 +77,110 @@ async def open_trades(
 
 @router.get("/stats", response_model=TradeStats)
 def stats(db: Session = Depends(get_db), engine: TradeEngine = Depends(get_engine)):
-    closed = (
+    closed_filter = (
         Trade.portfolio_id == engine.portfolio_id,
         Trade.status.is_(False),
         Trade.result.is_not(None),
     )
-    n, pnl, avg_r, total_r = db.execute(
-        select(
-            func.count(),
-            func.coalesce(func.sum(Trade.pnl), 0),
-            func.coalesce(func.avg(Trade.r_multiple), 0),
-            func.coalesce(func.sum(Trade.r_multiple), 0),
-        ).where(*closed)
-    ).one()
-    wins = db.scalar(select(func.count()).where(*closed, Trade.pnl > 0)) or 0
+    rows = db.scalars(
+        select(Trade)
+        .where(*closed_filter)
+        .order_by(Trade.closed_at.asc().nulls_last(), Trade.created_at.asc())
+    ).all()
+
+    n = len(rows)
+    wins = sum(1 for trade in rows if float(trade.pnl or 0) > 0)
+    losses = n - wins
+
+    pnls = [float(trade.pnl or 0) for trade in rows]
+    rs = [float(trade.r_multiple or 0) for trade in rows]
+    win_pnls = [pnl for pnl in pnls if pnl > 0]
+    loss_pnls = [pnl for pnl in pnls if pnl < 0]
+
+    gross_profit = sum(win_pnls)
+    gross_loss = abs(sum(loss_pnls))
+    profit_factor = gross_profit / gross_loss if gross_loss else (gross_profit if gross_profit else 0.0)
+
+    avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0.0
+    avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0.0
+    largest_win = max(win_pnls, default=0.0)
+    largest_loss = min(loss_pnls, default=0.0)
+    payoff_ratio = avg_win / abs(avg_loss) if avg_loss else 0.0
+
+    portfolio = db.get(Portfolio, engine.portfolio_id)
+    initial_balance = float(portfolio.initial_balance) if portfolio else 0.0
+    wallet_balance = float(portfolio.wallet_balance) if portfolio else initial_balance
+
+    streak = 0
+    best_streak = 0
+    worst_streak = 0
+    equity = initial_balance
+    peak = initial_balance
+    max_drawdown_pct = 0.0
+    for pnl in pnls:
+        equity += pnl
+        if equity > peak:
+            peak = equity
+        drawdown_pct = (peak - equity) / peak * 100 if peak else 0.0
+        max_drawdown_pct = max(max_drawdown_pct, drawdown_pct)
+
+        if pnl > 0:
+            streak = streak + 1 if streak > 0 else 1
+            best_streak = max(best_streak, streak)
+        else:
+            streak = streak - 1 if streak < 0 else -1
+            worst_streak = min(worst_streak, streak)
+
+    return_pct = ((wallet_balance - initial_balance) / initial_balance * 100) if initial_balance else 0.0
+
+    cagr_pct = 0.0
+    if portfolio and initial_balance > 0:
+        ending_balance = wallet_balance
+        start = portfolio.created_at
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        days = max((datetime.now(timezone.utc) - start).total_seconds() / 86400, 0)
+        if days > 1 and ending_balance > 0:
+            cagr_pct = (math.pow(ending_balance / initial_balance, 365 / days) - 1) * 100
+
     open_n = db.scalar(
         select(func.count()).where(
             Trade.portfolio_id == engine.portfolio_id, Trade.status.is_(True)
         )
     ) or 0
+
+    total_fees = sum(
+        float(trade.entry_fee or 0) + float(trade.exit_fee or 0)
+        for trade in rows
+    )
+
     return TradeStats(
         open_trades=open_n,
         closed_trades=n,
         wins=wins,
-        losses=n - wins,
+        losses=losses,
         win_rate_pct=round(wins / n * 100, 2) if n else 0.0,
-        total_pnl=float(pnl),
-        avg_r=round(float(avg_r), 4),
-        total_r=round(float(total_r), 4),
+        total_pnl=round(sum(pnls), 8),
+        avg_r=round(sum(rs) / n, 4) if n else 0.0,
+        total_r=round(sum(rs), 4),
+        profit_factor=round(profit_factor, 4),
+        expectancy=round(sum(pnls) / n, 8) if n else 0.0,
+        expectancy_r=round(sum(rs) / n, 4) if n else 0.0,
+        avg_win=round(avg_win, 8),
+        avg_loss=round(avg_loss, 8),
+        largest_win=round(largest_win, 8),
+        largest_loss=round(largest_loss, 8),
+        payoff_ratio=round(payoff_ratio, 4),
+        return_pct=round(return_pct, 4),
+        cagr_pct=round(cagr_pct, 4),
+        max_drawdown_pct=round(max_drawdown_pct, 4),
+        avg_trade_pct=round((sum(pnls) / n / initial_balance * 100) if n and initial_balance else 0.0, 4),
+        best_streak=best_streak,
+        worst_streak=worst_streak,
+        tp_count=sum(trade.result == "tp" for trade in rows),
+        sl_count=sum(trade.result == "sl" for trade in rows),
+        mc_count=sum(trade.result == "mc" for trade in rows),
+        total_fees=round(total_fees, 8),
     )
 
 

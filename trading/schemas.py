@@ -165,6 +165,24 @@ class TradeStats(BaseModel):
     total_pnl: float
     avg_r: float
     total_r: float
+    profit_factor: float
+    expectancy: float
+    expectancy_r: float
+    avg_win: float
+    avg_loss: float
+    largest_win: float
+    largest_loss: float
+    payoff_ratio: float
+    return_pct: float
+    cagr_pct: float
+    max_drawdown_pct: float
+    avg_trade_pct: float
+    best_streak: int
+    worst_streak: int
+    tp_count: int
+    sl_count: int
+    mc_count: int
+    total_fees: float
 
 
 class CloseAllResponse(BaseModel):
