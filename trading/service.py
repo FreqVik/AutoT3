@@ -9,8 +9,7 @@ Risk model:
   risk       = risk_fraction of the portfolio wallet balance at entry.
                This is the loss if the stop is hit, INCLUDING fees.
   entry      = ALWAYS a market order: long fills at the ask, short at the bid (taker fee)
-  SL         = EMA50 when the long candle is entirely above it or the short candle
-               entirely below it; otherwise the signal's ATR stop level.
+  SL         = the signal's direction-specific ATR stop level.
                Fills like a stop-market (taker fee)
   size       = risk / (stop distance + fees per unit)  -> usually a leveraged position
   TP         = the price where NET profit (after entry + exit fees) reaches rr x risk (1.5R);
@@ -73,19 +72,19 @@ def _signal_price(value: object) -> D | None:
 
 
 def _signal_stop_loss(sig: Signal, long: bool) -> D | None:
-    candle = sig.candle
-    indicators = sig.raw_payload.get("indicator_values")
-    if candle is None or not isinstance(indicators, dict):
-        return None
-
-    ema = _signal_price(indicators.get("EMA50"))
-    candle_edge = _signal_price(candle.low if long else candle.high)
-    if ema is not None and candle_edge is not None:
-        if (long and candle_edge > ema) or (not long and candle_edge < ema):
-            return ema
-
     stop_name = "long_stop" if long else "short_stop"
-    return _signal_price(indicators.get(stop_name))
+    indicators = sig.raw_payload.get("indicator_values")
+
+    if isinstance(indicators, dict):
+        atr_stop = _signal_price(indicators.get(stop_name))
+        if atr_stop is not None:
+            return atr_stop
+
+    atr_stop = _signal_price(sig.raw_payload.get(stop_name))
+    if atr_stop is not None:
+        return atr_stop
+
+    return _signal_price(sig.stop_loss)
 
 
 class TradeNotOpenError(Exception):
@@ -240,7 +239,7 @@ class TradeEngine:
             return await self._reject(
                 trade_id,
                 sig,
-                f"signal has no usable EMA50 or {stop_name} stop-loss price",
+                f"signal has no usable ATR {stop_name} stop-loss price",
             )
 
         if sig.pair not in self.fetcher.symbols:

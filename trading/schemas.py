@@ -51,7 +51,11 @@ class Signal(BaseModel):
             if normalized.get("stop_loss") is None:
                 indicator_values = normalized.get("indicator_values")
                 if isinstance(indicator_values, dict):
-                    normalized["stop_loss"] = indicator_values.get("SUPERT")
+                    direction = normalized.get("direction")
+                    stop_name = "long_stop" if direction == "long" else "short_stop"
+                    normalized["stop_loss"] = indicator_values.get(stop_name)
+                    if normalized["stop_loss"] is None:
+                        normalized["stop_loss"] = indicator_values.get("SUPERT")
 
             normalized.pop("indicator_values", None)
             return {**normalized, "raw_payload": raw_payload}
