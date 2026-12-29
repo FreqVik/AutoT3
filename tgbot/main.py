@@ -47,7 +47,7 @@ async def post_init(app: Application) -> None:
     await app.bot.set_my_commands([
         BotCommand("menu", "Show the control menu"),
         BotCommand("open", "Open trades with live PnL"),
-        BotCommand("stats", "Win rate, PnL, R"),
+        BotCommand("stats", "Performance, PnL, R and risk"),
         BotCommand("wallet", "Wallet balance"),
         BotCommand("recent", "Last closed trades"),
         BotCommand("setbalance", "Set wallet balance, e.g. /setbalance 1000"),

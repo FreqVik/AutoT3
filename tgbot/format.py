@@ -166,16 +166,39 @@ def fmt_recent(trades: list[dict]) -> str:
 
 
 def fmt_stats(s: dict, pf: dict | None = None) -> str:
+    closed = int(num(s.get("closed_trades")))
+    wins = int(num(s.get("wins")))
+    losses = int(num(s.get("losses")))
+    win_rate = num(s.get("win_rate_pct"))
+
     text = (
-        "<b>📈 Stats</b>\n\n"
-        f"Closed: {s['closed_trades']} ({s['wins']}W / {s['losses']}L) · "
-        f"win rate <b>{num(s['win_rate_pct']):.1f}%</b>\n"
-        f"Total PnL: <b>{money(s['total_pnl'], True)}</b>\n"
-        f"Avg R: {num(s['avg_r']):+.2f} · Total R: {num(s['total_r']):+.2f}\n"
-        f"Open trades: {s['open_trades']}"
+        "<b>📈 Performance stats</b>\n\n"
+        f"Closed: {closed} ({wins}W / {losses}L) · "
+        f"Win rate: <b>{win_rate:.1f}%</b>\n"
+        f"Total PnL: <b>{money(s.get('total_pnl'), True)}</b> · "
+        f"Return: <b>{num(s.get('return_pct')):+.2f}%</b>\n"
+        f"Profit factor: <b>{num(s.get('profit_factor')):.2f}</b> · "
+        f"CAGR: <b>{num(s.get('cagr_pct')):+.2f}%</b>\n"
+        f"Max drawdown: <b>{num(s.get('max_drawdown_pct')):.2f}%</b>\n\n"
+        f"Expectancy: <b>{money(s.get('expectancy'), True)}</b> / "
+        f"<b>{num(s.get('expectancy_r')):+.2f}R</b>\n"
+        f"Avg R: {num(s.get('avg_r')):+.2f} · "
+        f"Total R: {num(s.get('total_r')):+.2f}\n"
+        f"Avg win: {money(s.get('avg_win'), True)} · "
+        f"Avg loss: {money(s.get('avg_loss'), True)}\n"
+        f"Largest: {money(s.get('largest_win'), True)} / "
+        f"{money(s.get('largest_loss'), True)} · "
+        f"Payoff: {num(s.get('payoff_ratio')):.2f}\n"
+        f"Avg trade: {num(s.get('avg_trade_pct')):+.2f}% · "
+        f"Fees: {money(s.get('total_fees'))}\n\n"
+        f"Streaks: <b>{int(num(s.get('best_streak')))}</b>W / "
+        f"<b>{abs(int(num(s.get('worst_streak'))))}</b>L · "
+        f"TP/SL/MC: {int(num(s.get('tp_count')))}/"
+        f"{int(num(s.get('sl_count')))}/{int(num(s.get('mc_count')))}\n"
+        f"Open trades: {int(num(s.get('open_trades')))}"
     )
     if pf:
-        text += f"\nWallet: <b>{money(pf['wallet_balance'])}</b>"
+        text += f"\nWallet: <b>{money(pf.get('wallet_balance'))}</b>"
     return text
 
 
